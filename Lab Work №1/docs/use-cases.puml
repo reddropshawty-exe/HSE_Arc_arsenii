@@ -1,0 +1,59 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+
+title Диаграмма вариантов использования — Интеллектуальная система анализа инцидентов
+
+actor "SH-01\nАналитик поддержки" as A
+actor "SH-02\nПродуктовый менеджер" as P
+actor "SH-03\nВладелец базы знаний" as K
+actor "SH-04\nСпециалист поддержки" as S
+actor "SH-05\nВнешний трекер YouTrack" as Y <<Secondary>>
+
+rectangle "Интеллектуальная система анализа инцидентов" {
+    usecase "UC-01 [FR-01]\nЗагрузить файл CSV/XLSX" as UC01
+    usecase "UC-02 [FR-02]\nЗагрузить из YouTrack" as UC02
+    usecase "UC-03 [FR-03]\nПроверить качество выгрузки" as UC03
+    usecase "UC-04 [FR-04]\nЗагрузить базу знаний JSON" as UC04
+    usecase "UC-05 [FR-05]\nПрочитать регламент" as UC05
+    usecase "UC-06 [FR-06]\nПодобрать категорию" as UC06
+    usecase "UC-07 [FR-07]\nИсследовать категорию" as UC07
+    usecase "UC-08 [FR-08]\nПрочитать полный тикет" as UC08
+    usecase "UC-09 [FR-09]\nОбогатить обращения через LLM" as UC09
+    usecase "UC-10 [FR-10]\nИсправить значение признака" as UC10
+    usecase "UC-11 [FR-11]\nПолучить статистику" as UC11
+    usecase "UC-12 [FR-12]\nВыгрузить результат в XLSX" as UC12
+    usecase "UC-13 [FR-13]\nСформировать резюме (3 тезиса)" as UC13
+}
+
+A -- UC01
+A -- UC02
+A -- UC07
+A -- UC08
+A -- UC09
+A -- UC10
+A -- UC11
+A -- UC12
+
+P -- UC11
+P -- UC12
+P -- UC13
+
+K -- UC04
+K -- UC05
+K -- UC07
+K -- UC08
+
+S -- UC05
+S -- UC06
+S -- UC08
+
+UC02 -- Y
+
+UC01 ..> UC03 : <<include>>
+UC02 ..> UC03 : <<include>>
+UC08 ..> UC07 : <<extend>>
+UC13 ..> UC11 : <<extend>>
+
+@enduml
