@@ -1,0 +1,47 @@
+@startuml
+!include <C4/C4_Component>
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов (C4-L3) — Контейнер Core Backend API
+
+Container(web_ui, "Web UI", "Streamlit", "Клиентский интерфейс")
+ContainerDb(db, "Operational & Vector DB", "PostgreSQL 16 + pgvector", "Тикеты, признаки, БЗ, эмбеддинги")
+ContainerDb(broker, "Task Broker & Cache", "Redis 7", "Очередь задач")
+System_Ext(youtrack, "Внешний трекер YouTrack", "REST API")
+
+Container_Boundary(api, "Core Backend API (Python 3.11 / FastAPI)") {
+    Component(etl_ctrl, "Import & ETL Controller", "FastAPI Router", "Приём CSV/XLSX, параметров YouTrack и предпросмотр до 100 строк [FR-01, FR-02, FR-03]")
+    Component(analytics_ctrl, "Analytics & Knowledge Controller", "FastAPI Router", "Эндпоинты статистики, БЗ, просмотра тикета и ручной правки [FR-04..FR-08, FR-10..FR-12]")
+    Component(etl_svc, "ETLService", "Application Service", "Маппинг колонок, проверка дублей ID и пропусков [FR-01, FR-02, FR-03]")
+    Component(knowledge_svc, "KnowledgeService & RAG", "Application Service", "Валидация JSON БЗ, дерево категорий и подбор регламентов [FR-04, FR-05, FR-06]")
+    Component(analytics_svc, "AnalyticsService & Exporter", "Application Service", "Детерминированные расчёты (null-safe) и экспорт XLSX [FR-10, FR-11, FR-12]")
+    Component(domain_model, "Domain Model & Rules", "Python / Pydantic", "Сущности Ticket, CustomFieldSpec, валидация типов и лимитов (10 000 / 2 500 / 200) [NFR-01, NFR-04]")
+    Component(ticket_repo, "Ticket & Knowledge Repository", "SQLAlchemy / pgvector", "Чтение и запись тикетов, признаков, БЗ и векторов")
+    Component(yt_adapter, "YouTrackClient", "HTTPX Adapter (Read-Only)", "Пагинация GET /api/issues и /comments без сохранения токена [FR-02, NFR-02]")
+    Component(task_pub, "JobPublisher", "Celery Client", "Публикация задач обогащения, аудита и резюме в очередь [FR-07, FR-09, FR-13]")
+}
+
+Rel(web_ui, etl_ctrl, "Запросы импорта и проверки качества", "HTTP / REST (JSON)")
+Rel(web_ui, analytics_ctrl, "Запросы статистики, БЗ, правок и экспорта", "HTTP / REST (JSON)")
+
+Rel(etl_ctrl, etl_svc, "Передаёт источник и маппинг", "in-process call")
+Rel(analytics_ctrl, knowledge_svc, "Вызывает подбор и чтение БЗ", "in-process call")
+Rel(analytics_ctrl, analytics_svc, "Запрашивает расчёт и XLSX", "in-process call")
+Rel(analytics_ctrl, task_pub, "Инициирует фоновое обогащение/аудит/резюме", "in-process call")
+
+Rel(etl_svc, domain_model, "Валидирует Ticket и качество выгрузки", "in-process call")
+Rel(analytics_svc, domain_model, "Проверяет типы при ручной правке", "in-process call")
+Rel(knowledge_svc, domain_model, "Валидирует схему категорий и регламентов", "in-process call")
+
+Rel(etl_svc, yt_adapter, "Запрашивает тикеты из YouTrack", "in-process call")
+Rel(yt_adapter, youtrack, "Выгружает обращения и комментарии", "HTTPS / REST (GET)")
+
+Rel(etl_svc, ticket_repo, "Сохраняет проверенную выгрузку", "in-process call")
+Rel(knowledge_svc, ticket_repo, "Читает и индексирует БЗ", "in-process call")
+Rel(analytics_svc, ticket_repo, "Читает и обновляет тикеты и признаки", "in-process call")
+
+Rel(ticket_repo, db, "Выполняет SQL и векторный поиск", "TCP / SQL (pgvector)")
+Rel(task_pub, broker, "Отправляет сообщения задач", "TCP / Redis Protocol")
+
+@enduml

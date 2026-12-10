@@ -1,0 +1,39 @@
+@startuml
+!include <C4/C4_Component>
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов (C4-L3) — Контейнер Enrichment & Audit Worker
+
+ContainerDb(broker, "Task Broker & Cache", "Redis 7", "Очередь фоновых задач")
+ContainerDb(db, "Operational & Vector DB", "PostgreSQL 16 + pgvector", "Тикеты, признаки, кластеры")
+Container(ollama, "LLM Inference Server", "Ollama", "Локальная языковая модель")
+
+Container_Boundary(worker, "Enrichment & Audit Worker (Python 3.11 / Celery)") {
+    Component(task_consumer, "TaskConsumer", "Celery Worker", "Асинхронно вычитывает задания из очереди и отслеживает прогресс [NFR-05]")
+    Component(enrichment_svc, "EnrichmentService", "Application Service", "Проверяет достаточность контекста и изолирует сбои по тикетам [FR-09, NFR-05]")
+    Component(audit_svc, "CategoryAuditService", "Application Service", "Проверяет лимиты (2 500 текстов / 200 категорий) и запускает аудит [FR-07, NFR-04]")
+    Component(summary_svc, "ExecutiveSummaryService", "Application Service", "Формирует 3 тезиса по актуальному ключу статистики [FR-13, NFR-03]")
+    Component(cluster_engine, "NeuralClusterEngine", "scikit-learn / UMAP", "Векторизует тексты, выделяет подгруппы и считает силуэт (null при ошибке) [FR-07, NFR-01]")
+    Component(ollama_client, "OllamaClient", "HTTP Adapter", "Отправляет промпты в строгом JSON-режиме и валидирует типы [FR-09, FR-13, NFR-02]")
+    Component(result_repo, "ResultRepository", "SQLAlchemy", "Сохраняет значения, статусы (error / insufficient_content) и кластеры [NFR-01]")
+}
+
+Rel(task_consumer, broker, "Подписывается на очередь и обновляет прогресс", "TCP / Redis Protocol")
+Rel(task_consumer, enrichment_svc, "Запускает пакетное обогащение", "in-process call")
+Rel(task_consumer, audit_svc, "Запускает аудит категории", "in-process call")
+Rel(task_consumer, summary_svc, "Запускает генерацию резюме", "in-process call")
+
+Rel(enrichment_svc, ollama_client, "Передаёт промпт и схему типа", "in-process call")
+Rel(summary_svc, ollama_client, "Передаёт агрегированную статистику", "in-process call")
+Rel(ollama_client, ollama, "Выполняет локальный инференс", "HTTP / REST (:11434)")
+
+Rel(audit_svc, cluster_engine, "Передаёт тексты обращений группы", "in-process call")
+
+Rel(enrichment_svc, result_repo, "Сохраняет значения и статусы обработки", "in-process call")
+Rel(audit_svc, result_repo, "Читает группу и сохраняет кластеры", "in-process call")
+Rel(summary_svc, result_repo, "Читает статистику и сохраняет резюме", "in-process call")
+
+Rel(result_repo, db, "Читает тикеты и записывает результаты", "TCP / SQL")
+
+@enduml
