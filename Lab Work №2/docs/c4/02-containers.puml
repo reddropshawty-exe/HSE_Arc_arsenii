@@ -1,0 +1,38 @@
+@startuml
+!include <C4/C4_Container>
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров (C4-L2) — Интеллектуальная система анализа инцидентов
+
+Person(analyst, "Аналитик поддержки (SH-01)", "Импорт, обогащение, аналитика")
+Person(pm, "Продуктовый менеджер (SH-02)", "Статистика, резюме, экспорт")
+Person(kb_owner, "Владелец БЗ (SH-03)", "База знаний, аудит категорий")
+Person(support, "Специалист поддержки (SH-04)", "Подбор регламентов")
+
+System_Boundary(c1, "Интеллектуальная система анализа инцидентов") {
+    Container(web_ui, "Web UI", "Python 3.11 / Streamlit", "Интерактивный интерфейс: мастер ETL, редактор признаков, графики Plotly, аудит и база знаний (FR-01..FR-13)")
+    Container(api, "Core Backend API", "Python 3.11 / FastAPI", "REST API, ETL-валидация, детерминированная аналитика (Pandas), подбор регламентов и постановка задач (FR-01..FR-06, FR-08, FR-10..FR-12)")
+    Container(worker, "Enrichment & Audit Worker", "Python 3.11 / Celery", "Асинхронное обогащение обращений через LLM, генерация резюме и кластеризация категорий (FR-07, FR-09, FR-13)")
+    Container(ollama, "LLM Inference Server", "Ollama", "Локальный сервер инференса языковых моделей в строгом JSON-режиме без доступа во внешние облака (NFR-02)")
+    ContainerDb(db, "Operational & Vector DB", "PostgreSQL 16 + pgvector", "Хранение выгрузок, извлечённых признаков, статусов, базы знаний и векторных эмбеддингов")
+    ContainerDb(broker, "Task Broker & Cache", "Redis 7", "Очередь фоновых задач обогащения/аудита и статусы прогресса")
+}
+
+System_Ext(youtrack, "Внешний трекер YouTrack (SH-05)", "Источник тикетов и комментариев")
+
+Rel(analyst, web_ui, "Работает с системой", "HTTPS / WebSocket")
+Rel(pm, web_ui, "Смотрит сводки и выгружает отчёты", "HTTPS / WebSocket")
+Rel(kb_owner, web_ui, "Управляет БЗ и аудитом", "HTTPS / WebSocket")
+Rel(support, web_ui, "Ищет категории и регламенты", "HTTPS / WebSocket")
+
+Rel(web_ui, api, "Выполняет операции и получает результаты", "HTTP / REST (JSON)")
+Rel(api, db, "Читает и сохраняет тикеты, признаки, БЗ и эмбеддинги", "TCP / SQL (pgvector)")
+Rel(api, broker, "Публикует фоновые задачи и читает статус прогресса", "TCP / Redis Protocol")
+Rel(api, youtrack, "Выгружает обращения и комментарии (read-only)", "HTTPS / REST API (GET)")
+
+Rel(worker, broker, "Забирает задачи и обновляет статус выполнения", "TCP / Redis Protocol")
+Rel(worker, db, "Читает тексты тикетов и сохраняет результаты/кластеры", "TCP / SQL")
+Rel(worker, ollama, "Отправляет промпты на извлечение признаков и резюме", "HTTP / REST (:11434)")
+
+@enduml
