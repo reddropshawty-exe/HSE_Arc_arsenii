@@ -1,0 +1,75 @@
+@startuml
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+
+title Модель базы данных (ERD, Crow's Foot) — Интеллектуальная система анализа инцидентов
+
+entity "DATASET_SNAPSHOT" as snap {
+  * **id** : UUID <<PK>>
+  --
+  * source_type : VARCHAR(32) <<NOT NULL>>
+  * source_name : VARCHAR(255) <<NOT NULL>>
+  * row_count : INTEGER <<NOT NULL>>
+  * created_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "TICKET" as ticket {
+  * **id** : UUID <<PK>>
+  --
+  * snapshot_id : UUID <<FK, NOT NULL>>
+  * external_ticket_id : VARCHAR(64) <<NOT NULL>>
+  * subject : TEXT <<NOT NULL>>
+  description : TEXT
+  dialogue : TEXT
+  label : VARCHAR(128)
+  * verified : BOOLEAN <<NOT NULL>>
+}
+
+entity "CUSTOM_FIELD_SPEC" as spec {
+  * **id** : UUID <<PK>>
+  --
+  * name : VARCHAR(64) <<UNIQUE, NOT NULL>>
+  * field_type : VARCHAR(16) <<NOT NULL>>
+  * prompt_instruction : TEXT <<NOT NULL>>
+}
+
+entity "EXTRACTION_RESULT" as res {
+  * **id** : UUID <<PK>>
+  --
+  * ticket_id : UUID <<FK, NOT NULL>>
+  * field_spec_id : UUID <<FK, NOT NULL>>
+  value_json : JSONB
+  * status : VARCHAR(32) <<NOT NULL>>
+  error_message : TEXT
+  model_name : VARCHAR(128)
+  * updated_at : TIMESTAMP <<NOT NULL>>
+}
+
+entity "KNOWLEDGE_CATEGORY" as kb {
+  * **id** : UUID <<PK>>
+  --
+  parent_id : UUID <<FK>>
+  * code : VARCHAR(64) <<UNIQUE, NOT NULL>>
+  * title : VARCHAR(255) <<NOT NULL>>
+  regulation_text : TEXT
+  embedding : VECTOR(312)
+}
+
+entity "AUDIT_CLUSTER_RUN" as audit {
+  * **id** : UUID <<PK>>
+  --
+  * snapshot_id : UUID <<FK, NOT NULL>>
+  * category_name : VARCHAR(128) <<NOT NULL>>
+  * algorithm : VARCHAR(32) <<NOT NULL>>
+  silhouette_score : DOUBLE
+  * created_at : TIMESTAMP <<NOT NULL>>
+}
+
+snap ||--|{ ticket : "содержит"
+snap ||--o{ audit : "проверяется"
+ticket ||--o{ res : "обогащается"
+spec ||--o{ res : "определяет"
+kb ||--o{ kb : "иерархия"
+
+@enduml

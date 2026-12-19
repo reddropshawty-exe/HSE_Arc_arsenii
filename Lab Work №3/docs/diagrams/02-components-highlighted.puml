@@ -1,0 +1,41 @@
+@startuml
+!include <C4/C4_Component>
+
+AddElementTag("active", $bgColor="#d97706", $fontColor="#ffffff", $borderColor="#92400e", $legendText="Компоненты сценария UC-09 [FR-09]")
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма компонентов (C4-L3) — Enrichment & Audit Worker (выделение UC-09)
+
+ContainerDb(broker, "Task Broker & Cache", "Redis 7", "Очередь фоновых задач")
+ContainerDb(db, "Operational & Vector DB", "PostgreSQL 16 + pgvector", "Тикеты, признаки, кластеры")
+Container(ollama, "LLM Inference Server", "Ollama", "Локальная языковая модель")
+
+Container_Boundary(worker, "Enrichment & Audit Worker (Python 3.11 / Celery)") {
+    Component(task_consumer, "TaskConsumer", "Celery Worker", "Вычитывает задание обогащения и обновляет прогресс [NFR-05]", $tags="active")
+    Component(enrichment_svc, "EnrichmentService", "Application Service", "Проверяет контекст, валидирует типы и изолирует сбои [FR-09, NFR-05]", $tags="active")
+    Component(audit_svc, "CategoryAuditService", "Application Service", "Аудит неоднородных категорий [FR-07, NFR-04]")
+    Component(summary_svc, "ExecutiveSummaryService", "Application Service", "Генерация 3 тезисов резюме [FR-13, NFR-03]")
+    Component(cluster_engine, "NeuralClusterEngine", "scikit-learn / UMAP", "Векторизация и кластеризация [FR-07, NFR-01]")
+    Component(ollama_client, "OllamaClient", "HTTP Adapter (ILLMClient)", "Строгий JSON-инференс локальной LLM [FR-09, NFR-02]", $tags="active")
+    Component(result_repo, "ResultRepository", "SQLAlchemy", "Сохранение значений и статусов (success/error/insufficient_content) [NFR-01]", $tags="active")
+}
+
+Rel(task_consumer, broker, "Читает задачу и публикует прогресс", "TCP / Redis Protocol")
+Rel(task_consumer, enrichment_svc, "Вызывает enrich_tickets()", "in-process call")
+Rel(task_consumer, audit_svc, "Вызывает аудит", "in-process call")
+Rel(task_consumer, summary_svc, "Вызывает генерацию резюме", "in-process call")
+
+Rel(enrichment_svc, ollama_client, "extract_field(ticket, spec, model)", "in-process call")
+Rel(summary_svc, ollama_client, "generate_summary()", "in-process call")
+Rel(ollama_client, ollama, "POST /api/generate (JSON)", "HTTP / REST (:11434)")
+
+Rel(audit_svc, cluster_engine, "Передаёт тексты группы", "in-process call")
+
+Rel(enrichment_svc, result_repo, "Сохраняет ExtractionResult", "in-process call")
+Rel(audit_svc, result_repo, "Сохраняет кластеры", "in-process call")
+Rel(summary_svc, result_repo, "Сохраняет резюме", "in-process call")
+
+Rel(result_repo, db, "INSERT/UPDATE extraction_result", "TCP / SQL")
+
+@enduml
