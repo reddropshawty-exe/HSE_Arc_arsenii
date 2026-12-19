@@ -1,0 +1,76 @@
+@startuml
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title Диаграмма последовательности — UC-09 [FR-09] Обогащение обращений через локальную LLM
+
+actor "Аналитик (SH-01)" as User
+participant "Web UI\n(Streamlit)" as UI
+participant "AnalyticsController\n[Core Backend API]" as Ctrl
+participant "JobPublisher\n[Core Backend API]" as Pub
+queue "Task Broker\n(Redis 7)" as Broker
+participant "TaskConsumer\n[Worker]" as Cons
+participant "EnrichmentService\n[Worker]" as Svc
+participant "Ticket & validate_value\n[Domain Model]" as Dom
+participant "OllamaClient\n[Worker]" as LLMClient
+participant "Ollama (:11434)\n[LLM Server]" as Ollama
+participant "ResultRepository\n[Worker]" as Repo
+database "PostgreSQL 16\n[Operational DB]" as DB
+
+User -> UI : Запуск обогащения (spec, model_name)
+UI -> Ctrl : POST /enrichment/jobs(snapshot_id, spec, model_name)
+Ctrl -> Pub : enqueue_enrichment(snapshot_id, spec, model_name)
+Pub -> Broker : LPUSH enrichment_queue(job_id, payload)
+Broker --> Pub : ack(job_id)
+Pub --> Ctrl : job_id
+Ctrl --> UI : 202 Accepted (job_id)
+UI --> User : Отображение прогресса (0 / N)
+
+Cons -> Broker : BRPOP enrichment_queue
+Broker --> Cons : job(job_id, snapshot_id, spec, model_name)
+Cons -> Repo : load_tickets(snapshot_id)
+Repo -> DB : SELECT * FROM ticket WHERE snapshot_id = ?
+DB --> Repo : rows
+Repo --> Cons : tickets: list[Ticket]
+
+Cons -> Svc : enrich_tickets(tickets, spec, model_name, progress_cb)
+
+loop Для каждого ticket в tickets
+    Svc -> Dom : ticket.has_sufficient_content()
+    alt Недостаточно контекста (нет темы или описания/диалога)
+        Dom --> Svc : False
+        Svc -> Svc : ExtractionResult(status=INSUFFICIENT_CONTENT, value=None)
+    else Контекста достаточно
+        Dom --> Svc : True
+        Svc -> LLMClient : extract_field(ticket, spec, model_name)
+        LLMClient -> Ollama : POST /api/generate(prompt, format="json")
+        alt Успешный ответ и валидный тип
+            Ollama --> LLMClient : 200 OK { "value": raw }
+            LLMClient -> Dom : validate_value(raw, spec.field_type)
+            Dom --> LLMClient : typed_value
+            LLMClient --> Svc : ExtractionResult(status=SUCCESS, value=typed_value)
+        else Ошибка сети, невалидный JSON или неверный тип
+            Ollama --> LLMClient : timeout / 500 / invalid_json
+            LLMClient --> Svc : raise ValueError / ConnectionError
+            Svc -> Svc : ExtractionResult(status=ERROR, value=None, error=str(exc))
+        end
+    end
+    Svc -> Repo : save_extraction_result(ticket.id, spec.id, result)
+    Repo -> DB : UPSERT INTO extraction_result(...)
+    DB --> Repo : ok
+    Repo --> Svc : ok
+    Svc -> Broker : SET progress:job_id (idx / total)
+    Broker --> Svc : ok
+end
+
+Svc --> Cons : enriched_tickets (сводка статусов)
+Cons -> Broker : SET status:job_id = COMPLETED
+Broker --> Cons : ok
+
+UI -> Ctrl : GET /enrichment/jobs/{job_id}
+Ctrl -> Broker : GET progress:job_id
+Broker --> Ctrl : COMPLETED
+Ctrl --> UI : 200 OK (сводка покрытия)
+UI --> User : Таблица с обогащёнными признаками и статусами
+
+@enduml

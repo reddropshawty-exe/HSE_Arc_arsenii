@@ -1,0 +1,40 @@
+@startuml
+!include <C4/C4_Container>
+
+AddElementTag("focus", $bgColor="#d97706", $fontColor="#ffffff", $borderColor="#92400e", $legendText="Детализируемый контейнер (UC-09)")
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров (C4-L2) — выделение контейнера для ЛР №3
+
+Person(analyst, "Аналитик поддержки (SH-01)", "Импорт, обогащение, аналитика")
+Person(pm, "Продуктовый менеджер (SH-02)", "Статистика, резюме, экспорт")
+Person(kb_owner, "Владелец БЗ (SH-03)", "База знаний, аудит категорий")
+Person(support, "Специалист поддержки (SH-04)", "Подбор регламентов")
+
+System_Boundary(c1, "Интеллектуальная система анализа инцидентов") {
+    Container(web_ui, "Web UI", "Python 3.11 / Streamlit", "Интерактивный интерфейс (FR-01..FR-13)")
+    Container(api, "Core Backend API", "Python 3.11 / FastAPI", "REST API, ETL-валидация, статистика и постановка задач")
+    Container(worker, "Enrichment & Audit Worker", "Python 3.11 / Celery", "Асинхронное обогащение обращений через LLM, резюме и кластеризация (FR-07, FR-09, FR-13)", $tags="focus")
+    Container(ollama, "LLM Inference Server", "Ollama", "Локальный инференс языковых моделей в строгом JSON-режиме (NFR-02)")
+    ContainerDb(db, "Operational & Vector DB", "PostgreSQL 16 + pgvector", "Хранение выгрузок, признаков, статусов, БЗ и эмбеддингов")
+    ContainerDb(broker, "Task Broker & Cache", "Redis 7", "Очередь фоновых задач и статусы прогресса")
+}
+
+System_Ext(youtrack, "Внешний трекер YouTrack (SH-05)", "Источник тикетов и комментариев")
+
+Rel(analyst, web_ui, "Запускает обогащение обращений", "HTTPS / WebSocket")
+Rel(pm, web_ui, "Смотрит сводки", "HTTPS / WebSocket")
+Rel(kb_owner, web_ui, "Управляет БЗ и аудитом", "HTTPS / WebSocket")
+Rel(support, web_ui, "Ищет регламенты", "HTTPS / WebSocket")
+
+Rel(web_ui, api, "Отправляет запрос на обогащение", "HTTP / REST (JSON)")
+Rel(api, db, "Читает и сохраняет данные", "TCP / SQL (pgvector)")
+Rel(api, broker, "Ставит задачу обогащения в очередь", "TCP / Redis Protocol")
+Rel(api, youtrack, "Выгружает обращения (read-only)", "HTTPS / REST API (GET)")
+
+Rel(worker, broker, "Забирает задачу и обновляет прогресс", "TCP / Redis Protocol")
+Rel(worker, db, "Читает тикеты и сохраняет результаты", "TCP / SQL")
+Rel(worker, ollama, "Отправляет промпты на извлечение признаков", "HTTP / REST (:11434)")
+
+@enduml
